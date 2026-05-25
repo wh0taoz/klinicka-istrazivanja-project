@@ -13,7 +13,9 @@ import org.example.model.Izvodjenje;
 import org.example.model.Termin;
 
 import java.rmi.ConnectIOException;
+import java.sql.CallableStatement;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 
 public class MainView {
@@ -271,6 +273,19 @@ public class MainView {
                 message.setText("Please select both izvodjenje and status.");
                 return;
             }
+            try {
+                CallableStatement cs = connection.prepareCall("{CALL proc_promeni_status(?, ?)}");
+                cs.setInt(1, expCombo.getValue().getIzvodjenje_id());
+                cs.setString(2, statusCombo.getValue().name());
+                cs.execute();
+
+                message.setStyle("-fx-text-fill: #1D9E75;");
+                message.setText("Status updated successfully.");
+
+            } catch (SQLException ex) {
+                message.setStyle("-fx-text-fill: #e53935;");
+                message.setText("Error updating status.");
+            }
             message.setStyle("-fx-font-size: 12; -fx-text-fill: #1D9E75;");
             message.setText("Status updated successfully.");
         });
@@ -310,15 +325,46 @@ public class MainView {
         colNaziv.setCellValueFactory(data ->
                 new SimpleStringProperty(data.getValue().getNazivIstrazivanja()));
 
-        table.getColumns().addAll(colDatum, colPocetak, colZavrsetak, colNaziv);
-        table.getItems().addAll(Termin.readAllSaNazivom(connection));
 
         VBox.setVgrow(table, Priority.ALWAYS);
         VBox.setMargin(title, new Insets(0, 0, 4, 0));
         VBox.setMargin(subtitle, new Insets(0, 0, 16, 0));
 
-        content.getChildren().addAll(title, subtitle, table);
-        // TODO: dodati dugme za brisanje
+        Label message = new Label();
+        message.setWrapText(true);
+
+        Button deleteBtn = createPrimaryButton("Delete session");
+
+        deleteBtn.setOnAction(e -> {
+            Termin selected = table.getSelectionModel().getSelectedItem();
+
+            if (selected == null) {
+                // nije izabrao red
+                message.setText("Please select a session.");
+                return;
+            }
+
+            try {
+                CallableStatement cs = connection.prepareCall("{CALL proc_obrisi_termin(?, ?)}");
+                cs.setInt(1, selected.getTermin_id());
+                cs.setString(2, username);
+                cs.execute();
+
+                // osvežavas tabelu nakon brisanja
+                table.getItems().remove(selected);
+                message.setStyle("-fx-text-fill: #1D9E75;");
+                message.setText("Session deleted successfully.");
+
+            } catch (SQLException ex) {
+                // procedura baca grešku ako korisnik nije učesnik
+                message.setStyle("-fx-text-fill: #e53935;");
+                message.setText("You are not allowed to delete this session.");
+            }
+        });
+
+        table.getColumns().addAll(colDatum, colPocetak, colZavrsetak, colNaziv);
+        table.getItems().addAll(Termin.readAllSaNazivom(connection));
+        content.getChildren().addAll(title, subtitle, table, message, deleteBtn);
     }
 
     // ───────────────────────── helper metode ─────────────────────────

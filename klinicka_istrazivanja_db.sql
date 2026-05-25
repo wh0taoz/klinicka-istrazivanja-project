@@ -24,6 +24,21 @@ CREATE TABLE istrazivac (
                             tip            ENUM('dizajner', 'izvodjac', 'oba') NOT NULL
 );
 
+ALTER TABLE istrazivac ADD COLUMN username VARCHAR(100) UNIQUE;
+---????????---
+UPDATE istrazivac SET username = 'simonamecava' WHERE email = 'simona@...';
+UPDATE istrazivac SET username = 'noraboskovic' WHERE email = 'nora@...';
+
+-- Pretraga istraživača po emailu (login, provera učešća)
+-- BTREE jer email ima puno različitih vrednosti
+-- Nije klasterovan jer PK već jeste; ovaj ubrzava WHERE email = ?
+CREATE INDEX IX_istrazivac_email ON istrazivac(email);
+
+-- Pretraga po username-u (provera učešća u proceduri)
+-- BTREE jer username ima puno različitih vrednosti
+-- Nije klasterovan, ubrzava WHERE username = ?
+CREATE INDEX IX_istrazivac_username ON istrazivac(username);
+
 CREATE TABLE tip_instrumenta (
                                  tip_id  INT          NOT NULL PRIMARY KEY AUTO_INCREMENT,
                                  naziv   VARCHAR(100) NOT NULL,
@@ -56,6 +71,16 @@ CREATE TABLE instrument (
                             FOREIGN KEY (bolnica_id) REFERENCES bolnica(bolnica_id),
                             FOREIGN KEY (tip_id)     REFERENCES tip_instrumenta(tip_id)
 );
+-- JOIN po bolnica_id (traženje instrumenata u bolnici)
+-- BTREE jer bolnica_id ima više različitih vrednosti
+-- Nije klasterovan, ubrzava JOIN instrument ON bolnica_id
+CREATE INDEX IX_instrument_bolnica ON instrument(bolnica_id);
+
+-- JOIN po tip_id (traženje instrumenata određenog tipa)
+-- BITMAP bi bio dobar jer tipova ima ograničen broj,
+-- ali MySQL ne podržava BITMAP pa koristimo BTREE
+-- Nije klasterovan, ubrzava WHERE tip_id = ?
+CREATE INDEX IX_instrument_tip ON instrument(tip_id);
 
 CREATE TABLE bolnica_pacijent (
                                   bolnica_id       INT         NOT NULL,
@@ -77,6 +102,11 @@ CREATE TABLE bolnica_supstanca (
                                    FOREIGN KEY (bolnica_id)   REFERENCES bolnica(bolnica_id),
                                    FOREIGN KEY (supstanca_id) REFERENCES supstanca(supstanca_id)
 );
+-- Pretraga po statusu supstance u bolnici (dostupna/nedostupna/naručena)
+-- BITMAP bi bio idealan jer ima samo 3 vrednosti,
+-- ali MySQL ne podržava BITMAP pa koristimo BTREE
+-- Nije klasterovan, ubrzava WHERE status = ?
+CREATE INDEX IX_bolnica_supstanca_status ON bolnica_supstanca(status);
 
 CREATE TABLE istrazivanje (
                               istrazivanje_id  INT          NOT NULL PRIMARY KEY AUTO_INCREMENT,
@@ -121,6 +151,17 @@ CREATE TABLE izvodjenje (
                             FOREIGN KEY (bolnica_id)      REFERENCES bolnica(bolnica_id)
 );
 
+-- Filtriranje po statusu (showChangeStatus, showExperiments)
+-- BITMAP bi bio idealan jer status ima samo 5 vrednosti,
+-- ali MySQL ne podržava BITMAP pa koristimo BTREE
+-- Nije klasterovan, ubrzava WHERE status = ?
+CREATE INDEX IX_izvodjenje_status ON izvodjenje(status);
+
+-- JOIN sa istrazivanje tabelom
+-- BTREE jer istrazivanje_id ima puno različitih vrednosti
+-- Nije klasterovan, ubrzava JOIN izvodjenje ON istrazivanje_id
+CREATE INDEX IX_izvodjenje_istrazivanje ON izvodjenje(istrazivanje_id);
+
 CREATE TABLE ucesnik_izvodjenja (
                                     izvodjenje_id  INT          NOT NULL,
                                     istrazivac_id  INT          NOT NULL,
@@ -130,6 +171,10 @@ CREATE TABLE ucesnik_izvodjenja (
                                     FOREIGN KEY (izvodjenje_id) REFERENCES izvodjenje(izvodjenje_id),
                                     FOREIGN KEY (istrazivac_id) REFERENCES istrazivac(istrazivac_id)
 );
+-- Pretraga učesnika po istraživaču (provera učešća u proceduri)
+-- BTREE jer istrazivac_id ima puno različitih vrednosti
+-- Nije klasterovan, ubrzava WHERE istrazivac_id = ?
+CREATE INDEX IX_ucesnik_istrazivac ON ucesnik_izvodjenja(istrazivac_id);
 
 CREATE TABLE termin (
                         termin_id      INT      NOT NULL PRIMARY KEY AUTO_INCREMENT,
@@ -139,6 +184,15 @@ CREATE TABLE termin (
                         vreme_zavrsetka TIME    NOT NULL,
                         FOREIGN KEY (izvodjenje_id) REFERENCES izvodjenje(izvodjenje_id)
 );
+-- Pretraga termina po datumu (prikaz sesija, provera preklapanja)
+-- BTREE jer datum ima puno različitih vrednosti i koristi se range query
+-- Nije klasterovan, ubrzava WHERE datum = ? i ORDER BY datum
+CREATE INDEX IX_termin_datum ON termin(datum);
+
+-- JOIN sa izvodjenje tabelom
+-- BTREE jer izvodjenje_id ima puno različitih vrednosti
+-- Nije klasterovan, ubrzava JOIN termin ON izvodjenje_id
+CREATE INDEX IX_termin_izvodjenje ON termin(izvodjenje_id);
 
 CREATE TABLE utrosak_supstance (
                                    termin_id    INT           NOT NULL,
@@ -159,6 +213,105 @@ CREATE TABLE utrosak_instrumenta (
                                      FOREIGN KEY (instrument_id) REFERENCES instrument(instrument_id)
 );
 
+DELIMITER $$
+CREATE PROCEDURE proc_promeni_status(
+    IN p_izvodjenje_id INT,
+    IN p_novi_status ENUM('planirano','zapoceto','otkazano','uspesno','neuspesno')
+)
+BEGIN
+UPDATE izvodjenje
+SET status = p_novi_status
+WHERE izvodjenje_id = p_izvodjenje_id;
+END $$
+DELIMITER ;
+
+DELIMITER $$
+CREATE PROCEDURE proc_obrisi_termin(
+    IN p_termin_id INT,
+    IN p_username VARCHAR(100)
+)
+BEGIN
+    DECLARE v_izvodjenje_id INT;
+    DECLARE v_ucesnik INT;
+
+SELECT izvodjenje_id INTO v_izvodjenje_id
+FROM termin
+WHERE termin_id = p_termin_id;
+
+SELECT COUNT(*) INTO v_ucesnik
+FROM ucesnik_izvodjenja ui
+         JOIN istrazivac i ON ui.istrazivac_id = i.istrazivac_id
+WHERE ui.izvodjenje_id = v_izvodjenje_id
+  AND i.username = p_username;
+
+IF v_ucesnik = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Nemate pravo da obrišete ovaj termin.';
+END IF;
+
+START TRANSACTION;
+
+UPDATE bolnica_supstanca bs
+    JOIN utrosak_supstance us ON bs.supstanca_id = us.supstanca_id
+    AND bs.bolnica_id = us.bolnica_id
+    SET bs.dostupna_kolicina = bs.dostupna_kolicina + us.kolicina
+WHERE us.termin_id = p_termin_id;
+
+DELETE FROM utrosak_supstance WHERE termin_id = p_termin_id;
+DELETE FROM utrosak_instrumenta WHERE termin_id = p_termin_id;
+DELETE FROM termin WHERE termin_id = p_termin_id;
+
+COMMIT;
+END $$
+DELIMITER ;
+
+-- Vraća broj aktivnih pacijenata u datoj bolnici
+-- Uvodi se radi brzog uvida u opterećenost bolnice
+DELIMITER $$
+CREATE FUNCTION func_broj_aktivnih_pacijenata(
+    p_bolnica_id INT
+) RETURNS INT DETERMINISTIC
+BEGIN
+    DECLARE v_broj INT;
+SELECT COUNT(*) INTO v_broj
+FROM bolnica_pacijent
+WHERE bolnica_id = p_bolnica_id
+  AND status_prisustva = 'aktivan';
+RETURN v_broj;
+END $$
+DELIMITER ;
+
+-- Testira func_broj_aktivnih_pacijenata za 5 bolnica
+-- Vraća TRUE ako funkcija vraća nenegativan broj za svaki ulaz
+DELIMITER $$
+CREATE FUNCTION func_test_broj_aktivnih_pacijenata()
+    RETURNS BOOLEAN DETERMINISTIC
+BEGIN
+    IF func_broj_aktivnih_pacijenata(1) >= 0
+    AND func_broj_aktivnih_pacijenata(2) >= 0
+    AND func_broj_aktivnih_pacijenata(3) >= 0
+    AND func_broj_aktivnih_pacijenata(4) >= 0
+    AND func_broj_aktivnih_pacijenata(5) >= 0
+    THEN RETURN TRUE;
+ELSE RETURN FALSE;
+END IF;
+END $$
+DELIMITER ;
+
+-- Prikazuje koliko termina ima svako istraživanje po bolnici
+-- Uvodi se radi brzog pregleda aktivnosti istraživanja po bolnicama
+CREATE VIEW v_pregled_istrazivanja AS
+SELECT
+    i.naziv AS istrazivanje,
+    b.naziv AS bolnica,
+    COUNT(t.termin_id) AS broj_termina,
+    SUM(CASE WHEN iz.status = 'uspesno' THEN 1 ELSE 0 END) AS uspesna_izvodjenja
+FROM istrazivanje i
+         JOIN izvodjenje iz ON i.istrazivanje_id = iz.istrazivanje_id
+         JOIN bolnica b ON iz.bolnica_id = b.bolnica_id
+         JOIN termin t ON iz.izvodjenje_id = t.izvodjenje_id
+GROUP BY i.naziv, b.naziv
+HAVING COUNT(t.termin_id) > 0;
 -- ─────────────────────────────────────────
 -- bolnica (25 redova)
 -- ─────────────────────────────────────────
