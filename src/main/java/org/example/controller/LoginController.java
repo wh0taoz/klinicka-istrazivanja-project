@@ -12,6 +12,7 @@ public class LoginController {
 
     private static final String FILE_PATH = "users.txt";
 
+    //ucitava usere iz txt
     private List<User> loadUsers() {
         List<User> users = new ArrayList<>();
         File file = new File(FILE_PATH);
@@ -34,6 +35,7 @@ public class LoginController {
 
         return users;
     }
+
     public boolean login(String username, String password) {
         List<User> users = loadUsers();
         for (User user : users) {
