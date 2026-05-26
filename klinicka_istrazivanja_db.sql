@@ -24,16 +24,6 @@ CREATE TABLE istrazivac (
                             tip            ENUM('dizajner', 'izvodjac', 'oba') NOT NULL
 );
 
--- Pretraga istraživača po emailu (login, provera učešća)
--- BTREE jer email ima puno različitih vrednosti
--- Nije klasterovan jer PK već jeste; ovaj ubrzava WHERE email = ?
-CREATE INDEX IX_istrazivac_email ON istrazivac(email);
-
--- Pretraga po username-u (provera učešća u proceduri)
--- BTREE jer username ima puno različitih vrednosti
--- Nije klasterovan, ubrzava WHERE username = ?
-CREATE INDEX IX_istrazivac_username ON istrazivac(username);
-
 CREATE TABLE tip_instrumenta (
                                  tip_id  INT          NOT NULL PRIMARY KEY AUTO_INCREMENT,
                                  naziv   VARCHAR(100) NOT NULL,
@@ -66,16 +56,6 @@ CREATE TABLE instrument (
                             FOREIGN KEY (bolnica_id) REFERENCES bolnica(bolnica_id),
                             FOREIGN KEY (tip_id)     REFERENCES tip_instrumenta(tip_id)
 );
--- JOIN po bolnica_id (traženje instrumenata u bolnici)
--- BTREE jer bolnica_id ima više različitih vrednosti
--- Nije klasterovan, ubrzava JOIN instrument ON bolnica_id
-CREATE INDEX IX_instrument_bolnica ON instrument(bolnica_id);
-
--- JOIN po tip_id (traženje instrumenata određenog tipa)
--- BITMAP bi bio dobar jer tipova ima ograničen broj,
--- ali MySQL ne podržava BITMAP pa koristimo BTREE
--- Nije klasterovan, ubrzava WHERE tip_id = ?
-CREATE INDEX IX_instrument_tip ON instrument(tip_id);
 
 CREATE TABLE bolnica_pacijent (
                                   bolnica_id       INT         NOT NULL,
@@ -97,11 +77,6 @@ CREATE TABLE bolnica_supstanca (
                                    FOREIGN KEY (bolnica_id)   REFERENCES bolnica(bolnica_id),
                                    FOREIGN KEY (supstanca_id) REFERENCES supstanca(supstanca_id)
 );
--- Pretraga po statusu supstance u bolnici (dostupna/nedostupna/naručena)
--- BITMAP bi bio idealan jer ima samo 3 vrednosti,
--- ali MySQL ne podržava BITMAP pa koristimo BTREE
--- Nije klasterovan, ubrzava WHERE status = ?
-CREATE INDEX IX_bolnica_supstanca_status ON bolnica_supstanca(status);
 
 CREATE TABLE istrazivanje (
                               istrazivanje_id  INT          NOT NULL PRIMARY KEY AUTO_INCREMENT,
@@ -146,17 +121,6 @@ CREATE TABLE izvodjenje (
                             FOREIGN KEY (bolnica_id)      REFERENCES bolnica(bolnica_id)
 );
 
--- Filtriranje po statusu (showChangeStatus, showExperiments)
--- BITMAP bi bio idealan jer status ima samo 5 vrednosti,
--- ali MySQL ne podržava BITMAP pa koristimo BTREE
--- Nije klasterovan, ubrzava WHERE status = ?
-CREATE INDEX IX_izvodjenje_status ON izvodjenje(status);
-
--- JOIN sa istrazivanje tabelom
--- BTREE jer istrazivanje_id ima puno različitih vrednosti
--- Nije klasterovan, ubrzava JOIN izvodjenje ON istrazivanje_id
-CREATE INDEX IX_izvodjenje_istrazivanje ON izvodjenje(istrazivanje_id);
-
 CREATE TABLE ucesnik_izvodjenja (
                                     izvodjenje_id  INT          NOT NULL,
                                     istrazivac_id  INT          NOT NULL,
@@ -166,10 +130,6 @@ CREATE TABLE ucesnik_izvodjenja (
                                     FOREIGN KEY (izvodjenje_id) REFERENCES izvodjenje(izvodjenje_id),
                                     FOREIGN KEY (istrazivac_id) REFERENCES istrazivac(istrazivac_id)
 );
--- Pretraga učesnika po istraživaču (provera učešća u proceduri)
--- BTREE jer istrazivac_id ima puno različitih vrednosti
--- Nije klasterovan, ubrzava WHERE istrazivac_id = ?
-CREATE INDEX IX_ucesnik_istrazivac ON ucesnik_izvodjenja(istrazivac_id);
 
 CREATE TABLE termin (
                         termin_id      INT      NOT NULL PRIMARY KEY AUTO_INCREMENT,
@@ -179,15 +139,6 @@ CREATE TABLE termin (
                         vreme_zavrsetka TIME    NOT NULL,
                         FOREIGN KEY (izvodjenje_id) REFERENCES izvodjenje(izvodjenje_id)
 );
--- Pretraga termina po datumu (prikaz sesija, provera preklapanja)
--- BTREE jer datum ima puno različitih vrednosti i koristi se range query
--- Nije klasterovan, ubrzava WHERE datum = ? i ORDER BY datum
-CREATE INDEX IX_termin_datum ON termin(datum);
-
--- JOIN sa izvodjenje tabelom
--- BTREE jer izvodjenje_id ima puno različitih vrednosti
--- Nije klasterovan, ubrzava JOIN termin ON izvodjenje_id
-CREATE INDEX IX_termin_izvodjenje ON termin(izvodjenje_id);
 
 CREATE TABLE utrosak_supstance (
                                    termin_id    INT           NOT NULL,
@@ -208,6 +159,53 @@ CREATE TABLE utrosak_instrumenta (
                                      FOREIGN KEY (instrument_id) REFERENCES instrument(instrument_id)
 );
 
+-- UPITNO DA LI JE POTREBNO
+-- pretraga istrazivaca po emailu (login)
+-- btree jer email ima puno razlicitih vrednosti
+-- nije klasterovan jer PK vec jeste; ovaj ubrzava WHERE email = ?
+CREATE INDEX IX_istrazivac_email ON istrazivac(email);
+
+-- JOIN po bolnica_id (trazenje instrumenata u bolnici)
+-- btree jer bolnica_id ima vise razlicitih vrednosti
+-- nije klasterovan, ubrzava JOIN instrument ON bolnica_id
+CREATE INDEX IX_instrument_bolnica ON instrument(bolnica_id);
+
+-- JOIN po tip_id (trazenje instrumenata odredjenog tipa)
+-- bitmap bi bio dobar jer tipova ima ogranicen broj,
+-- ali mysql ne podržava bitmap pa koristimo btree
+-- Nije klasterovan, ubrzava WHERE tip_id = ?
+CREATE INDEX IX_instrument_tip ON instrument(tip_id);
+
+-- pretraga po statusu supstance u bolnici (dostupna/nedostupna/narucena)
+-- opet btree iz istog razloga, imao bi 3
+-- nije klasterovan, ubrzava WHERE status = ?
+CREATE INDEX IX_bolnica_supstanca_status ON bolnica_supstanca(status);
+
+-- filtriranje po statusu (showChangeStatus, showExperiments)
+-- btree iz istog razloga
+-- nije klasterovan, ubrzava WHERE status = ?
+CREATE INDEX IX_izvodjenje_status ON izvodjenje(status);
+
+-- JOIN sa istrazivanje tabelom
+-- btree jer istrazivanje_id ima puno razlicitih vrednosti
+-- nije klasterovan, ubrzava JOIN izvodjenje ON istrazivanje_id
+CREATE INDEX IX_izvodjenje_istrazivanje ON izvodjenje(istrazivanje_id);
+
+-- pretraga ucesnika po istrazivacu (provera ucesca u proceduri)
+-- btree jer istrazivac_id ima puno razlicitih vrednosti
+-- Nije klasterovan, ubrzava WHERE istrazivac_id = ?
+CREATE INDEX IX_ucesnik_istrazivac ON ucesnik_izvodjenja(istrazivac_id);
+
+-- pretraga termina po datumu (prikaz sesija, provera preklapanja)
+-- btree jer datum ima puno različitih vrednosti
+-- nije klasterovan, ubrzava WHERE datum = ? i ORDER BY datum
+CREATE INDEX IX_termin_datum ON termin(datum);
+
+-- JOIN sa izvodjenje tabelom
+-- btree jer izvodjenje_id ima puno razlicitih vrednosti
+-- nije klasterovan, ubrzava JOIN termin ON izvodjenje_id
+CREATE INDEX IX_termin_izvodjenje ON termin(izvodjenje_id);
+
 DELIMITER $$
 CREATE PROCEDURE proc_promeni_status(
     IN p_izvodjenje_id INT,
@@ -221,7 +219,7 @@ END $$
 DELIMITER ;
 
 -- debagovano koriscenjem AI
--- noraboskovic je prvi istrazivac, ima autorizovano brisanje prvog eksperimenta (na listi npr)
+-- noraboskovic je prvi istrazivac, ima autorizovano brisanje prvog eksperimenta (u listi i po id-u)
 
 DELIMITER $$
 CREATE PROCEDURE proc_obrisi_termin(
@@ -265,8 +263,7 @@ BEGIN
 END $$
 DELIMITER ;
 
--- Vraća broj aktivnih pacijenata u datoj bolnici
--- Uvodi se radi brzog uvida u opterećenost bolnice
+-- vraca broj aktivnih pacijenata u datoj bolnici
 DELIMITER $$
 CREATE FUNCTION func_broj_aktivnih_pacijenata(
     p_bolnica_id INT
@@ -281,8 +278,7 @@ RETURN v_broj;
 END $$
 DELIMITER ;
 
--- Testira func_broj_aktivnih_pacijenata za 5 bolnica
--- Vraća TRUE ako funkcija vraća nenegativan broj za svaki ulaz
+-- testira func_broj_aktivnih_pacijenata za 5 bolnica
 DELIMITER $$
 CREATE FUNCTION func_test_broj_aktivnih_pacijenata()
     RETURNS BOOLEAN DETERMINISTIC
@@ -298,8 +294,7 @@ END IF;
 END $$
 DELIMITER ;
 
--- Prikazuje koliko termina ima svako istraživanje po bolnici
--- Uvodi se radi brzog pregleda aktivnosti istraživanja po bolnicama
+-- prikazuje koliko termina ima svako istrazivanje po bolnici
 CREATE VIEW v_pregled_istrazivanja AS
 SELECT
     i.naziv AS istrazivanje,
@@ -312,6 +307,8 @@ FROM istrazivanje i
          JOIN termin t ON iz.izvodjenje_id = t.izvodjenje_id
 GROUP BY i.naziv, b.naziv
 HAVING COUNT(t.termin_id) > 0;
+
+-- inserte generisao claude
 -- ─────────────────────────────────────────
 -- bolnica (25 redova)
 -- ─────────────────────────────────────────
