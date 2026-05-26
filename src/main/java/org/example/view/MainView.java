@@ -12,7 +12,6 @@ import org.example.model.Istrazivanje;
 import org.example.model.Izvodjenje;
 import org.example.model.Termin;
 
-import java.rmi.ConnectIOException;
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -286,8 +285,6 @@ public class MainView {
                 message.setStyle("-fx-text-fill: #e53935;");
                 message.setText("Error updating status.");
             }
-            message.setStyle("-fx-font-size: 12; -fx-text-fill: #1D9E75;");
-            message.setText("Status updated successfully.");
         });
 
         form.getChildren().addAll(expLabel, expCombo, statusLabel, statusCombo, saveBtn, message);
@@ -325,6 +322,8 @@ public class MainView {
         colNaziv.setCellValueFactory(data ->
                 new SimpleStringProperty(data.getValue().getNazivIstrazivanja()));
 
+        table.getColumns().addAll(colDatum, colPocetak, colZavrsetak, colNaziv);
+        table.getItems().addAll(Termin.readAllSaNazivom(connection));
 
         VBox.setVgrow(table, Priority.ALWAYS);
         VBox.setMargin(title, new Insets(0, 0, 4, 0));
@@ -334,60 +333,37 @@ public class MainView {
         message.setWrapText(true);
 
         Button deleteBtn = createPrimaryButton("Delete session");
-
         deleteBtn.setOnAction(e -> {
             Termin selected = table.getSelectionModel().getSelectedItem();
 
             if (selected == null) {
-                // nije izabrao red
+                message.setStyle("-fx-font-size: 12; -fx-text-fill: #e53935;");
                 message.setText("Please select a session.");
                 return;
             }
 
             try {
+                // username koji je ulogovan se direktno salje u proceduru
+                // procedura koristi REPLACE(SUBSTRING_INDEX(email,'@',1),'.','') = p_username
                 CallableStatement cs = connection.prepareCall("{CALL proc_obrisi_termin(?, ?)}");
                 cs.setInt(1, selected.getTermin_id());
                 cs.setString(2, username);
                 cs.execute();
 
-                // osvežavas tabelu nakon brisanja
                 table.getItems().remove(selected);
-                message.setStyle("-fx-text-fill: #1D9E75;");
+                message.setStyle("-fx-font-size: 12; -fx-text-fill: #1D9E75;");
                 message.setText("Session deleted successfully.");
 
             } catch (SQLException ex) {
-                // procedura baca grešku ako korisnik nije učesnik
-                message.setStyle("-fx-text-fill: #e53935;");
+                message.setStyle("-fx-font-size: 12; -fx-text-fill: #e53935;");
                 message.setText("You are not allowed to delete this session.");
             }
         });
 
-        table.getColumns().addAll(colDatum, colPocetak, colZavrsetak, colNaziv);
-        table.getItems().addAll(Termin.readAllSaNazivom(connection));
         content.getChildren().addAll(title, subtitle, table, message, deleteBtn);
     }
 
     // ───────────────────────── helper metode ─────────────────────────
-
-    private TableView<String[]> createTable(String[] columns, String[][] rows) {
-        TableView<String[]> table = new TableView<>();
-        table.setStyle("-fx-font-size: 13;");
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-
-        for (int i = 0; i < columns.length; i++) {
-            final int idx = i;
-            TableColumn<String[], String> col = new TableColumn<>(columns[i]);
-            col.setCellValueFactory(data ->
-                    new javafx.beans.property.SimpleStringProperty(data.getValue()[idx]));
-            table.getColumns().add(col);
-        }
-
-        for (String[] row : rows) {
-            table.getItems().add(row);
-        }
-
-        return table;
-    }
 
     private Label createFormLabel(String text) {
         Label lbl = new Label(text);

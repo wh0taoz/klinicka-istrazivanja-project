@@ -24,11 +24,6 @@ CREATE TABLE istrazivac (
                             tip            ENUM('dizajner', 'izvodjac', 'oba') NOT NULL
 );
 
-ALTER TABLE istrazivac ADD COLUMN username VARCHAR(100) UNIQUE;
----????????---
-UPDATE istrazivac SET username = 'simonamecava' WHERE email = 'simona@...';
-UPDATE istrazivac SET username = 'noraboskovic' WHERE email = 'nora@...';
-
 -- Pretraga istraživača po emailu (login, provera učešća)
 -- BTREE jer email ima puno različitih vrednosti
 -- Nije klasterovan jer PK već jeste; ovaj ubrzava WHERE email = ?
@@ -225,6 +220,9 @@ WHERE izvodjenje_id = p_izvodjenje_id;
 END $$
 DELIMITER ;
 
+-- debagovano koriscenjem AI
+-- noraboskovic je prvi istrazivac, ima autorizovano brisanje prvog eksperimenta (na listi npr)
+
 DELIMITER $$
 CREATE PROCEDURE proc_obrisi_termin(
     IN p_termin_id INT,
@@ -234,34 +232,36 @@ BEGIN
     DECLARE v_izvodjenje_id INT;
     DECLARE v_ucesnik INT;
 
-SELECT izvodjenje_id INTO v_izvodjenje_id
-FROM termin
-WHERE termin_id = p_termin_id;
+    SELECT izvodjenje_id INTO v_izvodjenje_id
+    FROM termin
+    WHERE termin_id = p_termin_id;
 
-SELECT COUNT(*) INTO v_ucesnik
-FROM ucesnik_izvodjenja ui
-         JOIN istrazivac i ON ui.istrazivac_id = i.istrazivac_id
-WHERE ui.izvodjenje_id = v_izvodjenje_id
-  AND i.username = p_username;
+    -- Umesto username kolone, izvlacimo username iz emaila:
+    -- 'simona.mecava@iov.rs' -> 'simona.mecava' -> 'simonamecava'
+    SELECT COUNT(*) INTO v_ucesnik
+    FROM ucesnik_izvodjenja ui
+             JOIN istrazivac i ON ui.istrazivac_id = i.istrazivac_id
+    WHERE ui.izvodjenje_id = v_izvodjenje_id
+      AND REPLACE(SUBSTRING_INDEX(i.email, '@', 1), '.', '') = p_username;
 
-IF v_ucesnik = 0 THEN
+    IF v_ucesnik = 0 THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Nemate pravo da obrišete ovaj termin.';
-END IF;
+            SET MESSAGE_TEXT = 'Nemate pravo da obrisete ovaj termin.';
+    END IF;
 
-START TRANSACTION;
+    START TRANSACTION;
 
-UPDATE bolnica_supstanca bs
-    JOIN utrosak_supstance us ON bs.supstanca_id = us.supstanca_id
-    AND bs.bolnica_id = us.bolnica_id
+    UPDATE bolnica_supstanca bs
+        JOIN utrosak_supstance us ON bs.supstanca_id = us.supstanca_id
+            AND bs.bolnica_id = us.bolnica_id
     SET bs.dostupna_kolicina = bs.dostupna_kolicina + us.kolicina
-WHERE us.termin_id = p_termin_id;
+    WHERE us.termin_id = p_termin_id;
 
-DELETE FROM utrosak_supstance WHERE termin_id = p_termin_id;
-DELETE FROM utrosak_instrumenta WHERE termin_id = p_termin_id;
-DELETE FROM termin WHERE termin_id = p_termin_id;
+    DELETE FROM utrosak_supstance WHERE termin_id = p_termin_id;
+    DELETE FROM utrosak_instrumenta WHERE termin_id = p_termin_id;
+    DELETE FROM termin WHERE termin_id = p_termin_id;
 
-COMMIT;
+    COMMIT;
 END $$
 DELIMITER ;
 
@@ -475,8 +475,8 @@ INSERT INTO protokol (naziv, id_oznaka, opis) VALUES
 -- istrazivac (97 redova)
 -- ─────────────────────────────────────────
 INSERT INTO istrazivac (ime, prezime, email, kvalifikacije, tip) VALUES
-                                                                     ('Marko', 'Petrović', 'marko.petrovic@kcs.ac.rs', 'MD, PhD, kardiolog', 'oba'),
-                                                                     ('Jelena', 'Nikolić', 'jelena.nikolic@iov.rs', 'MD, onkolog', 'dizajner'),
+                                                                     ('Nora', 'Boskovic', 'nora.boskovic@kcs.ac.rs', 'MD, PhD, kardiolog', 'oba'),
+                                                                     ('Simona', 'Mecava', 'simona.mecava@iov.rs', 'MD, onkolog', 'dizajner'),
                                                                      ('Stefan', 'Jovanović', 'stefan.jovanovic@kcv.rs', 'MD, internista', 'izvodjac'),
                                                                      ('Ana', 'Stojanović', 'ana.stojanovic@kcs.ac.rs', 'MD, PhD, neurolog', 'oba'),
                                                                      ('Nikola', 'Đorđević', 'nikola.djordjevic@ikb.rs', 'MD, kardiohirurg', 'dizajner'),
@@ -1126,8 +1126,8 @@ INSERT INTO izvodjenje (istrazivanje_id, bolnica_id, datum, status) VALUES
 -- ucesnik_izvodjenja
 -- ─────────────────────────────────────────
 INSERT INTO ucesnik_izvodjenja (izvodjenje_id, istrazivac_id, uloga, putanja_beleske) VALUES
-                                                                                          (1,3,'Glavni izvođač','/beleske/izv1_stefan.pdf'),(1,31,'Asistent',NULL),
-                                                                                          (2,3,'Glavni izvođač','/beleske/izv2_stefan.pdf'),(2,9,'Asistent',NULL),
+                                                                                          (1,1,'Glavni izvođač','/beleske/izv1_stefan.pdf'),(1,31,'Asistent',NULL),
+                                                                                          (2,2,'Glavni izvođač','/beleske/izv2_stefan.pdf'),(2,9,'Asistent',NULL),
                                                                                           (3,7,'Koordinator','/beleske/izv3_milica.pdf'),(3,16,'Asistent',NULL),
                                                                                           (4,16,'Glavni izvođač',NULL),(4,3,'Asistent',NULL),
                                                                                           (5,11,'Koordinator','/beleske/izv5.pdf'),(5,41,'Asistent',NULL),
