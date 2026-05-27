@@ -159,52 +159,58 @@ CREATE TABLE utrosak_instrumenta (
                                      FOREIGN KEY (instrument_id) REFERENCES instrument(instrument_id)
 );
 
--- UPITNO DA LI JE POTREBNO
--- pretraga istrazivaca po emailu (login)
+-- pretraga istrazivaca po emailu u proc_obrisi_termin
 -- btree jer email ima puno razlicitih vrednosti
--- nije klasterovan jer PK vec jeste; ovaj ubrzava WHERE email = ?
+-- nije klasterovan jer PK vec jeste; ubrzava WHERE REPLACE(SUBSTRING_INDEX(email,'@',1),'.','') = p_username
 CREATE INDEX IX_istrazivac_email ON istrazivac(email);
 
 -- JOIN po bolnica_id (trazenje instrumenata u bolnici)
--- btree jer bolnica_id ima vise razlicitih vrednosti
+-- btree jer bolnica_id ima puno razlicitih vrednosti
 -- nije klasterovan, ubrzava JOIN instrument ON bolnica_id
 CREATE INDEX IX_instrument_bolnica ON instrument(bolnica_id);
 
 -- JOIN po tip_id (trazenje instrumenata odredjenog tipa)
 -- bitmap bi bio dobar jer tipova ima ogranicen broj,
--- ali mysql ne podržava bitmap pa koristimo btree
--- Nije klasterovan, ubrzava WHERE tip_id = ?
+-- ali mysql ne podrzava bitmap pa koristimo btree
+-- nije klasterovan, ubrzava WHERE tip_id = ?
 CREATE INDEX IX_instrument_tip ON instrument(tip_id);
 
--- pretraga po statusu supstance u bolnici (dostupna/nedostupna/narucena)
--- opet btree iz istog razloga, imao bi 3
--- nije klasterovan, ubrzava WHERE status = ?
+-- filtriranje po statusu supstance u bolnici (dostupna/nedostupna/narucena)
+-- bitmap bi bio dobar jer status ima samo 3 vrednosti,
+-- ali mysql ne podrzava bitmap pa koristimo btree
+-- nije klasterovan, ubrzava WHERE status = ? nad bolnica_supstanca
 CREATE INDEX IX_bolnica_supstanca_status ON bolnica_supstanca(status);
 
--- filtriranje po statusu (showChangeStatus, showExperiments)
--- btree iz istog razloga
--- nije klasterovan, ubrzava WHERE status = ?
+-- filtriranje izvodjenja po statusu (planirano/zapoceto/otkazano/uspesno/neuspesno)
+-- bitmap bi bio dobar jer status ima samo 5 vrednosti,
+-- ali mysql ne podrzava bitmap pa koristimo btree
+-- nije klasterovan, ubrzava WHERE status = ? nad izvodjenje
 CREATE INDEX IX_izvodjenje_status ON izvodjenje(status);
 
--- JOIN sa istrazivanje tabelom
+-- JOIN izvodjenje -> istrazivanje u readAllSaNazivom() i Termin.readAllSaNazivom()
 -- btree jer istrazivanje_id ima puno razlicitih vrednosti
 -- nije klasterovan, ubrzava JOIN izvodjenje ON istrazivanje_id
 CREATE INDEX IX_izvodjenje_istrazivanje ON izvodjenje(istrazivanje_id);
 
--- pretraga ucesnika po istrazivacu (provera ucesca u proceduri)
+-- JOIN ucesnik_izvodjenja -> istrazivac u proc_obrisi_termin
 -- btree jer istrazivac_id ima puno razlicitih vrednosti
--- Nije klasterovan, ubrzava WHERE istrazivac_id = ?
+-- nije klasterovan, ubrzava WHERE istrazivac_id = ? u proveri ucesca
 CREATE INDEX IX_ucesnik_istrazivac ON ucesnik_izvodjenja(istrazivac_id);
 
--- pretraga termina po datumu (prikaz sesija, provera preklapanja)
--- btree jer datum ima puno različitih vrednosti
+-- provera preklapanja sesija u istoj bolnici (datum je uslov u CHECK logici)
+-- btree jer datum ima puno razlicitih vrednosti
 -- nije klasterovan, ubrzava WHERE datum = ? i ORDER BY datum
 CREATE INDEX IX_termin_datum ON termin(datum);
 
--- JOIN sa izvodjenje tabelom
+-- JOIN termin -> izvodjenje u Termin.readAllSaNazivom() i proc_obrisi_termin
 -- btree jer izvodjenje_id ima puno razlicitih vrednosti
 -- nije klasterovan, ubrzava JOIN termin ON izvodjenje_id
 CREATE INDEX IX_termin_izvodjenje ON termin(izvodjenje_id);
+
+-- DELETE FROM utrosak_supstance WHERE termin_id = ? u proc_obrisi_termin
+-- btree jer termin_id ima puno razlicitih vrednosti
+-- nije klasterovan, ubrzava DELETE WHERE termin_id = ? pri brisanju termina
+CREATE INDEX IX_utrosak_supstance_termin ON utrosak_supstance(termin_id);
 
 DELIMITER $$
 CREATE PROCEDURE proc_promeni_status(
