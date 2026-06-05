@@ -1,6 +1,8 @@
 package org.example.view;
 // gui uradjen pomocu ai
 
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -8,13 +10,17 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import org.bson.Document;
+import org.example.MongoConfig;
 import org.example.model.Istrazivanje;
 import org.example.model.Izvodjenje;
+import org.example.model.RezultatEksperimenta;
 import org.example.model.Termin;
 
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 public class MainView {
@@ -80,25 +86,34 @@ public class MainView {
         sessLabel.setPadding(new Insets(16, 8, 4, 8));
         Button btnSessions = createNavButton("Delete session", "✕");
 
+        Label mongoLabel = createNavSectionLabel("RESULTS");
+        mongoLabel.setPadding(new Insets(16, 8, 4, 8));
+        Button btnMongo = createNavButton("Experiment results", "★");
+
         btnExperiments.setOnAction(e -> {
-            resetNavButtons(btnExperiments, btnStatus, btnSessions);
+            resetNavButtons(btnExperiments, btnStatus, btnSessions, btnMongo);
             setNavActive(btnExperiments);
             showExperiments();
         });
         btnStatus.setOnAction(e -> {
-            resetNavButtons(btnExperiments, btnStatus, btnSessions);
+            resetNavButtons(btnExperiments, btnStatus, btnSessions, btnMongo);
             setNavActive(btnStatus);
             showChangeStatus();
         });
         btnSessions.setOnAction(e -> {
-            resetNavButtons(btnExperiments, btnStatus, btnSessions);
+            resetNavButtons(btnExperiments, btnStatus, btnSessions, btnMongo);
             setNavActive(btnSessions);
             showDeleteSession();
+        });
+        btnMongo.setOnAction(e -> {
+            resetNavButtons(btnExperiments, btnStatus, btnSessions, btnMongo);
+            setNavActive(btnMongo);
+            showRezultati();
         });
 
         setNavActive(btnExperiments);
 
-        nav.getChildren().addAll(expLabel, btnExperiments, btnStatus, sessLabel, btnSessions);
+        nav.getChildren().addAll(expLabel, btnExperiments, btnStatus, sessLabel, btnSessions, mongoLabel, btnMongo);
 
         VBox footer = new VBox(4);
         footer.setPadding(new Insets(12, 16, 16, 16));
@@ -343,8 +358,6 @@ public class MainView {
             }
 
             try {
-                // username koji je ulogovan se direktno salje u proceduru
-                // procedura koristi REPLACE(SUBSTRING_INDEX(email,'@',1),'.','') = p_username
                 CallableStatement cs = connection.prepareCall("{CALL proc_obrisi_termin(?, ?)}");
                 cs.setInt(1, selected.getTermin_id());
                 cs.setString(2, username);
@@ -361,6 +374,111 @@ public class MainView {
         });
 
         content.getChildren().addAll(title, subtitle, table, message, deleteBtn);
+    }
+
+    private void showRezultati() {
+        content.getChildren().clear();
+
+        Label title = new Label("Experiment results");
+        title.setStyle("-fx-font-size: 18; -fx-font-weight: bold; -fx-text-fill: #1a1a1a;");
+        Label subtitle = new Label("Successfully completed experiments — click to view details");
+        subtitle.setStyle("-fx-font-size: 13; -fx-text-fill: #888;");
+
+        // ucitaj sve dokumente iz MongoDB
+        MongoCollection<Document> collection = MongoConfig.getCollection("rezultati_eksperimenata");
+        List<RezultatEksperimenta> rezultati = new ArrayList<>();
+        for (Document doc : collection.find()) {
+            rezultati.add(new RezultatEksperimenta(
+                    doc.getInteger("izvodjenje_id"),
+                    doc.getString("naziv_istrazivanja"),
+                    doc.getString("bolnica"),
+                    doc.getString("datum_zavrsetka"),
+                    doc.getInteger("trajanje_dana"),
+                    doc.getInteger("broj_pacijenata"),
+                    doc.getString("zakljucak"),
+                    doc.getString("istrazivac_vodeci"),
+                    doc.getString("status_publikacije")
+            ));
+        }
+
+        TableView<RezultatEksperimenta> table = new TableView<>();
+        table.setStyle("-fx-font-size: 13;");
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        TableColumn<RezultatEksperimenta, String> colNaziv = new TableColumn<>("Experiment");
+        colNaziv.setCellValueFactory(data ->
+                new SimpleStringProperty(data.getValue().getNaziv_istrazivanja()));
+
+        TableColumn<RezultatEksperimenta, String> colBolnica = new TableColumn<>("Hospital");
+        colBolnica.setCellValueFactory(data ->
+                new SimpleStringProperty(data.getValue().getBolnica()));
+
+        TableColumn<RezultatEksperimenta, String> colDatum = new TableColumn<>("Completed");
+        colDatum.setCellValueFactory(data ->
+                new SimpleStringProperty(data.getValue().getDatum_zavrsetka()));
+
+        table.getColumns().addAll(colNaziv, colBolnica, colDatum);
+        table.getItems().addAll(rezultati);
+        VBox.setVgrow(table, Priority.ALWAYS);
+
+        // detalji panel
+        VBox detalji = new VBox(8);
+        detalji.setPadding(new Insets(16));
+        detalji.setStyle(
+                "-fx-background-color: white;" +
+                        "-fx-background-radius: 10;" +
+                        "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.06), 10, 0, 0, 2);"
+        );
+        detalji.setVisible(false);
+
+        Label lblNaziv = new Label();
+        lblNaziv.setStyle("-fx-font-size: 14; -fx-font-weight: bold; -fx-text-fill: #1a1a1a;");
+        lblNaziv.setWrapText(true);
+
+        Label lblBolnica = new Label();
+        lblBolnica.setStyle("-fx-font-size: 12; -fx-text-fill: #888;");
+
+        Label lblInfo = new Label();
+        lblInfo.setStyle("-fx-font-size: 12; -fx-text-fill: #555;");
+
+        Label lblZakljucak = new Label();
+        lblZakljucak.setStyle("-fx-font-size: 12; -fx-text-fill: #1a1a1a;");
+        lblZakljucak.setWrapText(true);
+
+        Label lblIstrazivac = new Label();
+        lblIstrazivac.setStyle("-fx-font-size: 12; -fx-text-fill: #555;");
+
+        Label lblStatus = new Label();
+        lblStatus.setStyle("-fx-font-size: 12; -fx-text-fill: #1D9E75; -fx-font-weight: bold;");
+
+        detalji.getChildren().addAll(lblNaziv, lblBolnica, lblInfo, new Separator(), lblZakljucak, lblIstrazivac, lblStatus);
+
+        // klik na red -> prikaz detalja iz MongoDB
+        table.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+            if (selected == null) return;
+
+            Document doc = collection.find(
+                    Filters.eq("izvodjenje_id", selected.getIzvodjenje_id())
+            ).first();
+
+            if (doc == null) return;
+
+            lblNaziv.setText(doc.getString("naziv_istrazivanja"));
+            lblBolnica.setText(doc.getString("bolnica"));
+            lblInfo.setText("Trajanje: " + doc.getInteger("trajanje_dana") + " dana  ·  " +
+                    "Pacijenata: " + doc.getInteger("broj_pacijenata") + "  ·  " +
+                    "Završeno: " + doc.getString("datum_zavrsetka"));
+            lblZakljucak.setText("Zaključak: " + doc.getString("zakljucak"));
+            lblIstrazivac.setText("Vodeći istraživač: " + doc.getString("istrazivac_vodeci"));
+            lblStatus.setText("Status publikacije: " + doc.getString("status_publikacije"));
+            detalji.setVisible(true);
+        });
+
+        VBox.setMargin(title, new Insets(0, 0, 4, 0));
+        VBox.setMargin(subtitle, new Insets(0, 0, 16, 0));
+        VBox.setMargin(detalji, new Insets(16, 0, 0, 0));
+
+        content.getChildren().addAll(title, subtitle, table, detalji);
     }
 
     // ───────────────────────── helper metode ─────────────────────────
