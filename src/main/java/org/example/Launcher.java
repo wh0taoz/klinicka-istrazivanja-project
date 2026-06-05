@@ -32,6 +32,7 @@ public class Launcher {
                 Config.getPropertyValue("user", ""),
                 Config.getPropertyValue("password", "")
         );
+        MongoConfig.connect();
     }
 
     private void work(String... args) {
@@ -40,5 +41,6 @@ public class Launcher {
 
     private void clean(String... args) {
         Config.disconnect();
+        MongoConfig.disconnect();
     }
 }
