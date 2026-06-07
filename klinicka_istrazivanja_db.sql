@@ -224,6 +224,117 @@ WHERE izvodjenje_id = p_izvodjenje_id;
 END $$
 DELIMITER ;
 
+-- grupa 1, 1
+DELIMITER $$
+CREATE PROCEDURE proc_nabavi_resurs(
+    IN laboratorija_id INT,
+        IN resurs_id INT,
+        IN kolicina_resursa DECIMAL(10, 2),
+        IN max_kolicina DECIMAL(10,2)
+)
+BEGIN
+    DECLARE trenutna_kolicina DECIMAL(10,2) DEFAULT 0;
+    SELECT COALESCE(dostupna_kolicina, 0) INTO trenutna_kolicina
+    FROM bolnica_supstanca bs
+        WHERE bs.bolnica_id = laboratorija_id AND bs.supstanca_id = resurs_id;
+
+    IF trenutna_kolicina + kolicina_resursa > max_kolicina THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Prekoracena dozvoljena kolicina.';
+    end if;
+    INSERT INTO bolnica_supstanca(bolnica_id, supstanca_id, dostupna_kolicina)
+        VALUES(laboratorija_id, resurs_id, kolicina_resursa)
+    ON DUPLICATE KEY UPDATE
+        dostupna_kolicina = dostupna_kolicina + kolicina_resursa;
+END $$
+DELIMITER ;
+
+-- grupa 1, 1b
+DELIMITER $$
+CREATE PROCEDURE proc_duplo_dodavanje()
+BEGIN
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        SELECT 'Nije uspelo' AS poruka;
+    END;
+
+    START TRANSACTION
+        CALL proc_nabavi_resurs(1, 1, 50.00, 10000.00);
+        CALL proc_nabavi_resurs(1, 1, 50.00, 10000.00);
+        COMMIT;
+        SELECT 'Uspelo' AS poruka;
+END $$
+DELIMITER ;
+
+-- zad 2
+SELECT
+    ti.naziv,
+    COUNT(DISTINCT inst.instrument_id),
+    COUNT(inst.bolnica_id)
+FROM tip_instrumenta ti
+JOIN instrument inst ON ti.tip_id = inst.tip_id
+GROUP BY ti.tip_id, ti.naziv;
+
+
+DELIMITER $$
+CREATE FUNCTION func_najbolji_izvodjac()
+RETURNS INT DETERMINISTIC
+BEGIN
+    DECLARE top_id INT;
+    DECLARE top_count INT;
+    SELECT COUNT(*) INTO top_count
+    FROM (
+        SELECT ui.istrazivac_id,
+               SUM(iz.status = 'uspesno') / COUNT(*) as uspesnost
+            FROM ucesnik_izvodjenja ui
+            JOIN izvodjenje iz ON iz.izvodjenje_id = ui.izvodjenje_id
+            GROUP BY ui.istrazivac_id
+         ) ranked
+    WHERE uspesnost = (
+        SELECT SUM(iz2.status = 'uspesno') / COUNT(*)
+            FROM ucesnik_izvodjenja ui2
+            JOIN izvodjenje iz2 ON ui2.izvodjenje_id = iz2.izvodjenje_id
+            GROUP BY ui2.istrazivac_id
+        );
+
+    IF top_count > 1 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Vise izvodjaca je jednako dobro.';
+    end if;
+
+    SELECT ui1.istrazivac_id INTO top_id
+        FROM ucesnik_izvodjenja ui1
+        JOIN izvodjenje iz1 ON iz1.izvodjenje_id = ui1.izvodjenje_id
+        GROUP BY ui1.istrazivac_id
+        ORDER BY SUM(iz1.status = 'uspesno') / COUNT(*) DESC
+        LIMIT 1;
+    RETURN top_id;
+    
+END $$
+DELIMITER ;
+
+-- uspesnost izvodjaca
+SELECT
+    d.istrazivac_id,
+    i.ime,
+    i.prezime,
+    COUNT(DISTINCT iz.izvodjenje_id)  AS broj_izvodjenja,
+    COUNT(DISTINCT
+          CASE WHEN ui.istrazivac_id <> d.istrazivac_id
+                   THEN ui.istrazivac_id END
+    )                                  AS broj_izvodjaca,
+    COUNT(DISTINCT iz.izvodjenje_id) *
+    COUNT(DISTINCT
+          CASE WHEN ui.istrazivac_id <> d.istrazivac_id
+                   THEN ui.istrazivac_id END
+    )                                  AS uspesnost
+FROM dizajner_istrazivanja d
+         JOIN istrazivac i       ON d.istrazivac_id   = i.istrazivac_id
+         JOIN izvodjenje iz      ON d.istrazivanje_id = iz.istrazivanje_id
+         JOIN ucesnik_izvodjenja ui ON iz.izvodjenje_id = ui.izvodjenje_id
+GROUP BY d.istrazivac_id, i.ime, i.prezime;
+
 -- debagovano koriscenjem AI
 -- noraboskovic je prvi istrazivac, ima autorizovano brisanje prvog eksperimenta (u listi i po id-u)
 
@@ -313,6 +424,7 @@ FROM istrazivanje i
          JOIN termin t ON iz.izvodjenje_id = t.izvodjenje_id
 GROUP BY i.naziv, b.naziv
 HAVING COUNT(t.termin_id) > 0;
+
 
 -- inserte generisao claude
 -- ─────────────────────────────────────────

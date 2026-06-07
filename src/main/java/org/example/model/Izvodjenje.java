@@ -61,6 +61,32 @@ public class Izvodjenje {
             throw new RuntimeException(e);
         }
     }
+    public static void povezi(Connection connection, int izvodjenje_id) {
+        String sql = """
+    
+                SELECT d.istrazivac_id, i.ime, i.prezime,
+           COUNT(DISTINCT iz.izvodjenje_id) * 
+           COUNT(DISTINCT CASE WHEN ui.istrazivac_id <> d.istrazivac_id 
+                               THEN ui.istrazivac_id END) AS uspesnost
+    FROM dizajner_istrazivanja d
+    JOIN istrazivac i ON d.istrazivac_id = i.istrazivac_id
+    JOIN izvodjenje iz ON d.istrazivanje_id = iz.istrazivanje_id
+    JOIN ucesnik_izvodjenja ui ON iz.izvodjenje_id = ui.izvodjenje_id
+    GROUP BY d.istrazivac_id, i.ime, i.prezime
+    """;
+        try {
+            ResultSet rs = connection.createStatement().executeQuery(
+                    sql);
+            while (rs.next()) {
+                System.out.println(rs.getInt("istrazivac_id") + " | " +
+                        rs.getString("ime") + " " + rs.getString("prezime") +
+                        " | uspesnost: " + rs.getInt("uspesnost"))
+                ;
+            }
+        }catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+}
 
     @Override
     public String toString() {
